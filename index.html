@@ -1665,7 +1665,7 @@
 <script>
 (function () {
   var API = 'https://xltdagmzsycnqbflovff.supabase.co/functions/v1/zxtapi';
-  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','saveRoster','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog'];
+  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','renameMember','getActivityLog','saveRoster','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog'];
 
   var JOB_COLORS = { '鐵衣':'e69138','血河':'cc0000','神相':'6fa8dc','素問':'f4cccc','九靈':'d9d2e9','碎夢':'4dd0e1','龍吟':'93c47d','玄機':'ffe599','潮光':'3c78d8' };
   var GROUP_BANNER = { '團一進攻':{bg:'1c4587',fg:'ffffff'}, '團二進攻':{bg:'990000',fg:'ffffff'}, '防守團':{bg:'f1c232',fg:'000000'} };
@@ -2118,6 +2118,7 @@
           <button type="button" class="attendance-add-btn" onclick="addTrialRow()">＋ 新增一列</button>
         </div>
         <div class="roster-footer">
+          <button type="button" class="roster-back-btn" id="member-rename-btn" onclick="openRenameMemberDialog()">改名</button>
           <button type="button" class="roster-save-btn" id="member-save-btn" onclick="saveMemberListData()">儲存名單</button>
         </div>
       </div>
@@ -2207,6 +2208,21 @@
       <div class="modal-actions">
         <button type="button" class="modal-btn modal-btn-cancel" id="date-label-modal-cancel">取消</button>
         <button type="button" class="modal-btn modal-btn-confirm" id="date-label-modal-confirm">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 成員改名對話框：選一個現有的人 + 輸入新名字，後端會把名單/出勤/影片/排表/指揮/
+       登入角色名「一起」改過去（原子性），避免直接改欄位存檔造成出勤和影片對不上而跳掉。 -->
+  <div class="modal-overlay hidden" id="member-rename-modal-overlay">
+    <div class="modal-box">
+      <div class="modal-title">成員改名</div>
+      <p class="modal-hint">選要改名的人、輸入新名字。系統會把這個人的出勤、影片、排表、指揮、登入角色名一起改過去，舊紀錄不會跳掉。</p>
+      <select id="member-rename-old" class="modal-input"></select>
+      <input type="text" id="member-rename-new" class="modal-input" placeholder="輸入新名字" maxlength="40" />
+      <div class="modal-actions">
+        <button type="button" class="modal-btn modal-btn-cancel" id="member-rename-cancel">取消</button>
+        <button type="button" class="modal-btn modal-btn-confirm" id="member-rename-confirm">確定改名</button>
       </div>
     </div>
   </div>
@@ -5484,6 +5500,75 @@
         saveBtn.disabled = false;
         saveBtn.textContent = '儲存名單';
       }
+    }
+
+    // ── 成員改名（管理）：把一個人在所有表的名字「一起」改掉 ──
+    // 直接改名單欄位再存檔＝整份覆蓋，後端分不清是改名還是刪一個加一個，
+    // 出勤/影片都是用名字字串對應，就會對不上而跳掉。所以改名一律走這個專用流程，
+    // 後端在一個交易內把 名單/出勤/影片/排表/指揮/登入角色名 一起改過去。
+    function collectAllCurrentNames_() {
+      var names = [];
+      ['member-list', 'guest-list', 'trial-list'].forEach(function (cid) {
+        collectListRows_(cid).forEach(function (r) {
+          if (r.name && names.indexOf(r.name) === -1) names.push(r.name);
+        });
+      });
+      return names;
+    }
+
+    function openRenameMemberDialog() {
+      var overlay = document.getElementById('member-rename-modal-overlay');
+      var oldSel = document.getElementById('member-rename-old');
+      var newInput = document.getElementById('member-rename-new');
+      var names = collectAllCurrentNames_().sort(function (a, b) { return a.localeCompare(b); });
+      oldSel.innerHTML = '<option value="">請選擇要改名的人</option>' +
+        names.map(function (n) {
+          var v = n.replace(/"/g, '&quot;');
+          return '<option value="' + v + '">' + n + '</option>';
+        }).join('');
+      newInput.value = '';
+      document.getElementById('member-rename-cancel').onclick = closeRenameMemberDialog;
+      document.getElementById('member-rename-confirm').onclick = doRenameMember;
+      overlay.classList.remove('hidden');
+    }
+
+    function closeRenameMemberDialog() {
+      document.getElementById('member-rename-modal-overlay').classList.add('hidden');
+    }
+
+    function doRenameMember() {
+      var oldName = document.getElementById('member-rename-old').value;
+      var newName = document.getElementById('member-rename-new').value.trim();
+      if (!oldName) { showAlertModal('請先選擇要改名的人'); return; }
+      if (!newName) { showAlertModal('請輸入新名字'); return; }
+      if (oldName === newName) { showAlertModal('新名字跟舊名字一樣，不用改'); return; }
+      if (collectAllCurrentNames_().indexOf(newName) !== -1) {
+        showAlertModal('「' + newName + '」已經是名單上現有的人，不能改成跟別人一樣的名字');
+        return;
+      }
+      showConfirmModal('確認改名',
+        '確定把「' + oldName + '」改名為「' + newName + '」嗎？\n這個人的出勤、影片、排表、指揮、登入角色名都會一起改過去，舊紀錄不會跳掉。',
+        function () {
+          var confirmBtn = document.getElementById('member-rename-confirm');
+          confirmBtn.disabled = true; confirmBtn.textContent = '改名中...';
+          function restore() { confirmBtn.disabled = false; confirmBtn.textContent = '確定改名'; }
+          function onSuccess(res) {
+            restore();
+            if (res && res.success === false) { showAlertModal('改名失敗：' + (res.message || '未知原因')); return; }
+            closeRenameMemberDialog();
+            loadMemberListIntoForm(); // 重載名單，畫面顯示新名字
+            var r = res || {};
+            showAlertModal('已把「' + oldName + '」改名為「' + newName + '」。\n一起更新：出勤 ' + (r.attendance || 0) + ' 筆、影片 ' + (r.videos || 0) + ' 筆、排表 ' + (r.slots || 0) + ' 格、指揮 ' + (r.commanders || 0) + ' 筆、登入角色名 ' + (r.access || 0) + ' 個。');
+          }
+          function onFailure(err) { restore(); showAlertModal('改名失敗：' + err.message); }
+          if (window.google && google.script && google.script.run) {
+            google.script.run.withSuccessHandler(onSuccess).withFailureHandler(onFailure)
+              .renameMember(oldName, newName, currentAccessEmail, currentAccessRoleName);
+          } else {
+            restore();
+            showAlertModal('本機預覽模式，未送出。');
+          }
+        });
     }
 
     // 回到頂端按鈕：頁面在最上面時不需要，捲動超過一小段距離才顯示，
