@@ -5187,6 +5187,11 @@
       showAlertModal('已匯入 ' + imported.length + ' 筆資料，確認無誤後記得按「儲存名單」');
     }
 
+    // 防呆基準：記錄「這次從伺服器載入時」各名單原本有幾筆。
+    // 儲存名單是整份覆蓋，所以儲存前會拿新資料跟這個基準比，異常才擋。
+    // null＝還沒成功載入過（例如讀取失敗），這時不做「暴跌」判斷以免誤擋。
+    var loadedListCounts = { member: null, guest: null, trial: null };
+
     function loadMemberListIntoForm() {
       var memberList = document.getElementById('member-list');
       var guestList = document.getElementById('guest-list');
@@ -5196,6 +5201,7 @@
       trialList.innerHTML = '';
 
       function renderMembers(members) {
+        loadedListCounts.member = (members && members.length) ? members.length : 0;
         if (!members || members.length === 0) {
           for (var i = 0; i < 5; i++) addMemberRow();
         } else {
@@ -5204,6 +5210,7 @@
       }
 
       function renderGuests(guests) {
+        loadedListCounts.guest = (guests && guests.length) ? guests.length : 0;
         if (!guests || guests.length === 0) {
           for (var i = 0; i < 3; i++) addGuestRow();
         } else {
@@ -5212,6 +5219,7 @@
       }
 
       function renderTrials(trials) {
+        loadedListCounts.trial = (trials && trials.length) ? trials.length : 0;
         if (!trials || trials.length === 0) {
           for (var i = 0; i < 3; i++) addTrialRow();
         } else {
@@ -5223,16 +5231,19 @@
         google.script.run.withSuccessHandler(renderMembers).withFailureHandler(function (err) {
           showAlertModal('讀取主名單失敗：' + err.message);
           renderMembers([]);
+          loadedListCounts.member = null; // 讀取失敗＝基準不確定，停用暴跌判斷（清空保護仍在）
         }).getMemberList();
 
         google.script.run.withSuccessHandler(renderGuests).withFailureHandler(function (err) {
           showAlertModal('讀取外援名單失敗：' + err.message);
           renderGuests([]);
+          loadedListCounts.guest = null;
         }).getGuestList();
 
         google.script.run.withSuccessHandler(renderTrials).withFailureHandler(function (err) {
           showAlertModal('讀取試訓名單失敗：' + err.message);
           renderTrials([]);
+          loadedListCounts.trial = null;
         }).getTrialList();
       } else {
         console.log('local preview: 未連接 Google Apps Script，名單管理改用空白列');
@@ -5459,12 +5470,42 @@
       }).filter(function (r) { return r.name; });
     }
 
+    // 防呆：儲存是整份覆蓋，若新資料比載入時「清空」或「暴跌一半以上」就先攔下來確認。
+    // 回傳要顯示的警告字串；沒問題則回傳 null。只盯主名單（最大、最常被誤清的那份）。
+    function memberSaveWarning_(memberData) {
+      var n = memberData.length;
+      var base = loadedListCounts.member; // null＝不確定，不判斷暴跌
+      if (n === 0) {
+        return '你要儲存的「主名單」目前是空的。\n'
+          + '儲存後會把主名單整份清空'
+          + (base ? ('（原本 ' + base + ' 位團員）') : '')
+          + '，出勤／排表是用名字對應，之後可能對不上。\n\n確定要清空主名單嗎？';
+      }
+      if (base != null && base >= 10 && n <= Math.floor(base / 2) && (base - n) >= 5) {
+        return '主名單將從 ' + base + ' 位變成 ' + n + ' 位，一次少了 ' + (base - n) + ' 位。\n'
+          + '如果這是正常的大量異動，請按確定；\n'
+          + '若畫面上名單看起來不對（例如沒載好就按到儲存），請按取消。\n\n確定要儲存嗎？';
+      }
+      return null;
+    }
+
     // 主名單、外援名單、試訓名單用同一顆「儲存名單」按鈕一起存，避免漏存其中一邊
     function saveMemberListData() {
       var memberData = collectListRows_('member-list');
       var guestData = collectListRows_('guest-list');
       var trialData = collectListRows_('trial-list');
 
+      var warn = memberSaveWarning_(memberData);
+      if (warn) {
+        showConfirmModal('⚠️ 名單異常提醒', warn, function () {
+          doSaveMemberList_(memberData, guestData, trialData);
+        });
+        return; // 等使用者確認；取消就什麼都不送
+      }
+      doSaveMemberList_(memberData, guestData, trialData);
+    }
+
+    function doSaveMemberList_(memberData, guestData, trialData) {
       var saveBtn = document.getElementById('member-save-btn');
       saveBtn.disabled = true;
       saveBtn.textContent = '儲存中...';
@@ -5477,7 +5518,13 @@
         if (pending > 0) return;
         saveBtn.disabled = false;
         saveBtn.textContent = '儲存名單';
-        if (!hadError) showAlertModal('已儲存名單');
+        if (!hadError) {
+          // 存檔成功後，把基準更新成剛存進去的筆數，之後再按儲存才不會又被攔一次
+          loadedListCounts.member = memberData.length;
+          loadedListCounts.guest = guestData.length;
+          loadedListCounts.trial = trialData.length;
+          showAlertModal('已儲存名單');
+        }
       }
 
       function onFailure(label) {
