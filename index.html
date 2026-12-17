@@ -4634,7 +4634,11 @@
       if (!session) { jobSel.innerHTML = '<option value="">請先選擇場次</option>'; jobSel.disabled = true; return; }
       function fillJobs() {
         var jobs = [];
-        (videoMembers || []).forEach(function (m) { if (m.job && jobs.indexOf(m.job) === -1) jobs.push(m.job); });
+        // 主職、二職都算：有二職的人在「二職那個職業」的清單也要掃得到
+        (videoMembers || []).forEach(function (m) {
+          if (m.job && jobs.indexOf(m.job) === -1) jobs.push(m.job);
+          if (m.job2 && m.job2 !== m.job && jobs.indexOf(m.job2) === -1) jobs.push(m.job2);
+        });
         jobs.sort(function (a, b) { var ia = JOB_OPTIONS.indexOf(a), ib = JOB_OPTIONS.indexOf(b); if (ia < 0) ia = 99; if (ib < 0) ib = 99; return ia - ib; });
         var html = '<option value="">請選擇職業</option>';
         jobs.forEach(function (j) { html += '<option value="' + j + '">' + j + '</option>'; });
@@ -4652,9 +4656,18 @@
       var nameSel = document.getElementById('vr-name');
       document.getElementById('vr-url1').value = ''; document.getElementById('vr-url2').value = '';
       if (!job) { nameSel.innerHTML = '<option value="">請先選擇職業</option>'; nameSel.disabled = true; return; }
-      var names = (videoMembers || []).filter(function (m) { return m.job === job; }).map(function (m) { return m.name; });
+      // 主職＝這個職業的人正常列；二職＝這個職業（且主職不是它）的人也列出，標「（二職）」
+      var opts = [];
+      (videoMembers || []).forEach(function (m) {
+        if (!m.name) return;
+        if (m.job === job) opts.push({ name: m.name, second: false });
+        else if (m.job2 === job) opts.push({ name: m.name, second: true });
+      });
       var html = '<option value="">請選擇角色</option>';
-      names.forEach(function (n) { html += '<option value="' + n.replace(/"/g, '&quot;') + '">' + n + '</option>'; });
+      opts.forEach(function (o) {
+        var v = o.name.replace(/"/g, '&quot;');
+        html += '<option value="' + v + '">' + o.name + (o.second ? '（二職）' : '') + '</option>';
+      });
       nameSel.innerHTML = html; nameSel.disabled = false;
     }
     function onVrNameChange() {
