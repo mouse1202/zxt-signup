@@ -1363,6 +1363,14 @@
       flex: 1;
       min-width: 80px;
       color: #FFFFEF;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .access-admin-role-text {
+      word-break: break-all;
     }
 
     .access-admin-col-time {
@@ -1466,6 +1474,18 @@
 
     .access-admin-btn-reject:hover {
       background: #ff6b5c;
+      color: #000000;
+    }
+
+    /* 改角色名稱鈕：用青色跟核准(綠)/剔除(紅)區分，體積小一點塞在角色名稱旁 */
+    .access-admin-btn-rename {
+      border-color: #4dd0e1;
+      color: #4dd0e1;
+      padding: 3px 8px;
+    }
+
+    .access-admin-btn-rename:hover {
+      background: #4dd0e1;
       color: #000000;
     }
 
@@ -2223,6 +2243,21 @@
       <div class="modal-actions">
         <button type="button" class="modal-btn modal-btn-cancel" id="member-rename-cancel">取消</button>
         <button type="button" class="modal-btn modal-btn-confirm" id="member-rename-confirm">確定改名</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 審核申請頁的「改角色名稱」對話框：跟成員改名同一套跨表連動後端(renameMember)，
+       把這個人的出勤、影片、排表、指揮、登入角色名一起改過去，舊紀錄不會跳掉。 -->
+  <div class="modal-overlay hidden" id="access-role-rename-modal-overlay">
+    <div class="modal-box">
+      <div class="modal-title">改角色名稱</div>
+      <p class="modal-hint">改這個人的角色名稱時，系統會把他的出勤、影片、排表、指揮、登入角色名一起改過去，舊紀錄不會跳掉。</p>
+      <input type="text" id="access-role-rename-old" class="modal-input" readonly />
+      <input type="text" id="access-role-rename-new" class="modal-input" placeholder="輸入新角色名稱" maxlength="40" />
+      <div class="modal-actions">
+        <button type="button" class="modal-btn modal-btn-cancel" id="access-role-rename-cancel">取消</button>
+        <button type="button" class="modal-btn modal-btn-confirm" id="access-role-rename-confirm">確定改名</button>
       </div>
     </div>
   </div>
@@ -5266,6 +5301,7 @@
     /* ── 審核申請（需管理員密碼）：人員清冊，核准/拒絕登入／註冊彈窗送出的申請 ── */
     var ACCESS_STATUS_LABELS = { '待審核': '待審核', '已核准': '已核准', '已拒絕': '已拒絕' };
     var ACCESS_STATUS_CLASS = { '待審核': 'access-admin-status-pending', '已核准': 'access-admin-status-approved', '已拒絕': 'access-admin-status-rejected' };
+    var accessAdminRequests = []; // 存目前審核清單，給「改角色名稱」查舊名與防重名用
 
     function openAccessAdminView() {
       showView('access-admin-view');
@@ -5280,6 +5316,7 @@
       var listEl = document.getElementById('access-admin-list');
 
       function render(requests) {
+        accessAdminRequests = requests || [];
         if (!requests || requests.length === 0) {
           listEl.innerHTML = '<div class="access-admin-empty">目前還沒有任何申請紀錄</div>';
           return;
@@ -5310,7 +5347,10 @@
 
           return '<div class="access-admin-row">' +
             '<span class="access-admin-col-email">' + r.email + (r.isOwner ? ' <span class="access-admin-owner-tag">★</span>' : '') + '</span>' +
-            '<span class="access-admin-col-role">' + (r.roleName || '') + '</span>' +
+            '<span class="access-admin-col-role">' +
+              '<span class="access-admin-role-text">' + (r.roleName || '') + '</span>' +
+              (r.roleName ? '<button type="button" class="access-admin-btn access-admin-btn-rename" onclick="openAccessRoleRenameDialog(\'' + safeEmail + '\')">改名</button>' : '') +
+            '</span>' +
             '<span class="access-admin-col-time">' + toTaipeiTime(r.time) + '</span>' +
             '<span class="access-admin-col-status ' + statusClass + '">' + statusLabel + '</span>' +
             '<span class="access-admin-col-category">' + categoryHtml + '</span>' +
@@ -5387,6 +5427,61 @@
       }).withFailureHandler(function (err) {
         showAlertModal('更新失敗：' + err.message);
       }).setAccessRequestCategory(email, category);
+    }
+
+    // ── 審核申請頁：改角色名稱（跨表連動，沿用成員改名的 renameMember 後端）──
+    function openAccessRoleRenameDialog(email) {
+      var req = null;
+      for (var i = 0; i < accessAdminRequests.length; i++) {
+        if (accessAdminRequests[i].email === email) { req = accessAdminRequests[i]; break; }
+      }
+      if (!req || !req.roleName) { showAlertModal('找不到這筆申請的角色名稱'); return; }
+      document.getElementById('access-role-rename-old').value = req.roleName;
+      var newInput = document.getElementById('access-role-rename-new');
+      newInput.value = '';
+      document.getElementById('access-role-rename-cancel').onclick = closeAccessRoleRenameDialog;
+      document.getElementById('access-role-rename-confirm').onclick = function () { doAccessRoleRename(email); };
+      document.getElementById('access-role-rename-modal-overlay').classList.remove('hidden');
+      setTimeout(function () { newInput.focus(); }, 0);
+    }
+
+    function closeAccessRoleRenameDialog() {
+      document.getElementById('access-role-rename-modal-overlay').classList.add('hidden');
+    }
+
+    function doAccessRoleRename(email) {
+      var oldName = document.getElementById('access-role-rename-old').value;
+      var newName = document.getElementById('access-role-rename-new').value.trim();
+      if (!oldName) { showAlertModal('找不到舊角色名稱'); return; }
+      if (!newName) { showAlertModal('請輸入新角色名稱'); return; }
+      if (oldName === newName) { showAlertModal('新名字跟舊名字一樣，不用改'); return; }
+      // 防重名：不能改成清單上別人已有的角色名稱（後端對名單還有第二層把關）
+      var clash = accessAdminRequests.some(function (r) { return r.email !== email && (r.roleName || '') === newName; });
+      if (clash) { showAlertModal('「' + newName + '」已經是別人的角色名稱，不能重複'); return; }
+
+      showConfirmModal('確認改名',
+        '確定把角色名稱「' + oldName + '」改為「' + newName + '」嗎？\n這個人的出勤、影片、排表、指揮、登入角色名都會一起改過去，舊紀錄不會跳掉。',
+        function () {
+          var confirmBtn = document.getElementById('access-role-rename-confirm');
+          confirmBtn.disabled = true; confirmBtn.textContent = '改名中...';
+          function restore() { confirmBtn.disabled = false; confirmBtn.textContent = '確定改名'; }
+          function onSuccess(res) {
+            restore();
+            if (res && res.success === false) { showAlertModal('改名失敗：' + (res.message || '未知原因')); return; }
+            closeAccessRoleRenameDialog();
+            loadAccessAdminList(); // 重載清單，顯示新角色名稱
+            var r = res || {};
+            showAlertModal('已把「' + oldName + '」改名為「' + newName + '」。\n一起更新：出勤 ' + (r.attendance || 0) + ' 筆、影片 ' + (r.videos || 0) + ' 筆、排表 ' + (r.slots || 0) + ' 格、指揮 ' + (r.commanders || 0) + ' 筆、登入角色名 ' + (r.access || 0) + ' 個。');
+          }
+          function onFailure(err) { restore(); showAlertModal('改名失敗：' + err.message); }
+          if (window.google && google.script && google.script.run) {
+            google.script.run.withSuccessHandler(onSuccess).withFailureHandler(onFailure)
+              .renameMember(oldName, newName, currentAccessEmail, currentAccessRoleName);
+          } else {
+            restore();
+            showAlertModal('本機預覽模式，未送出。');
+          }
+        });
     }
 
     function addAccessMemberFromAdmin() {
