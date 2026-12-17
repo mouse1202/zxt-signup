@@ -1579,6 +1579,7 @@
     .video-row { display: flex; gap: 8px; align-items: center; }
     .video-col-name { flex: 1; min-width: 0; color: #f5e8c0; }
     .video-col-job { flex: 0.8; min-width: 0; color: #f5e8c0; }
+    .video-col-job2 { color: #8bd1e0; font-size: 12px; }
     .video-col-url { flex: 2.2; min-width: 0; }
     .video-col-time { flex: 1.2; min-width: 0; font-size: 12px; color: #c0a860; }
     .video-col-vis { flex: 0.9; min-width: 0; }
@@ -4886,7 +4887,9 @@
     function applyVideoRosterJobFilter() {
       var job = document.getElementById('vroster-job-filter').value;
       Array.prototype.slice.call(document.querySelectorAll('#vroster-list .video-row')).forEach(function (row) {
-        row.style.display = (!job || row.dataset.job === job) ? '' : 'none';
+        // 篩某職業時：主職是它、或二職是它的人都顯示（有二職的人在兩個職業篩選下都看得到）
+        var match = !job || row.dataset.job === job || (row.dataset.job2 || '') === job;
+        row.style.display = match ? '' : 'none';
       });
     }
 
@@ -4915,9 +4918,12 @@
       }
       listEl.innerHTML = sorted.map(function (m) {
         var rec = byName[m.name] || { url1: '', url2: '', time1: '', time2: '' };
-        return '<div class="video-row" data-name="' + (m.name || '').replace(/"/g, '&quot;') + '" data-job="' + (m.job || '').replace(/"/g, '&quot;') + '">' +
+        var job2 = (m.job2 && m.job2 !== m.job) ? m.job2 : '';
+        // 職業欄顯示主職；有二職再接上「／二職（二職）」。篩選時主職、二職都算（data-job2）。
+        var jobLabel = (m.job || '') + (job2 ? '<span class="video-col-job2">／' + job2 + '（二職）</span>' : '');
+        return '<div class="video-row" data-name="' + (m.name || '').replace(/"/g, '&quot;') + '" data-job="' + (m.job || '').replace(/"/g, '&quot;') + '" data-job2="' + job2.replace(/"/g, '&quot;') + '">' +
           '<span class="video-col-name">' + m.name + '</span>' +
-          '<span class="video-col-job">' + (m.job || '') + '</span>' +
+          '<span class="video-col-job">' + jobLabel + '</span>' +
           '<span class="vr-col-s">' + cell(rec.url1, rec.time1) + '</span>' +
           '<span class="vr-col-s">' + cell(rec.url2, rec.time2) + '</span>' +
           '</div>';
