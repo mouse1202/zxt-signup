@@ -698,6 +698,41 @@
     }
     .roster-team-delete:hover { background: #ff6b5c; color: #000000; }
 
+    /* 把整隊搬到其他團的「搬」鈕 */
+    .roster-team-move {
+      flex: 0 0 auto;
+      width: 26px; height: 26px;
+      line-height: 1;
+      border-radius: 6px;
+      border: 1px solid #6B1023;
+      background: transparent;
+      color: #f0d060;
+      cursor: pointer;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .roster-team-move:hover { background: #f0d060; color: #000000; }
+
+    /* 搬團：選擇目標團的小選單 */
+    .roster-move-menu .modal-box { max-width: 320px; }
+    .roster-move-menu-btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      margin-top: 8px;
+      padding: 10px 14px;
+      border: 1px solid #6B1023;
+      background: #0A0A0A;
+      color: #FFFFEF;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .roster-move-menu-btn:hover { border-color: #f0d060; background: rgba(240,208,96,0.08); }
+
     /* 每個團底下的「＋ 新增隊伍」鈕 */
     .roster-add-team-bar { margin-top: 4px; }
     .roster-add-team-btn {
@@ -3353,6 +3388,13 @@
       };
       nameInput.onchange = function () { onRosterTeamNameCommit_(teamDiv, nameInput); };
 
+      var moveBtn = document.createElement('button');
+      moveBtn.type = 'button';
+      moveBtn.className = 'roster-team-move';
+      moveBtn.textContent = '⇄';
+      moveBtn.title = '把整隊搬到其他團';
+      moveBtn.onclick = function () { openMoveTeamMenu_(teamDiv); };
+
       var delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'roster-team-delete';
@@ -3361,6 +3403,7 @@
       delBtn.onclick = function () { deleteRosterTeam(teamDiv); };
 
       teamTitle.appendChild(nameInput);
+      teamTitle.appendChild(moveBtn);
       teamTitle.appendChild(delBtn);
       teamDiv.appendChild(teamTitle);
 
@@ -3427,6 +3470,119 @@
         showConfirmModal('刪除隊伍', '這一隊已經有排人，確定要整隊刪掉嗎？', doDelete);
       } else {
         doDelete();
+      }
+    }
+
+    // 數字轉中文（1→一、2→二…），用在撞名時自動取「下一個空編號」隊名
+    function chineseNum_(n) {
+      var d = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+      if (n >= 1 && n <= 10) return d[n];
+      if (n > 10 && n < 20) return '十' + d[n - 10];
+      if (n >= 20 && n < 100) {
+        var t = Math.floor(n / 10), o = n % 10;
+        return d[t] + '十' + (o ? d[o] : '');
+      }
+      return String(n);
+    }
+    // 在目標團裡找「下一個還沒被用的 N隊」隊名（撞名時用）
+    function nextFreeTeamName_(container) {
+      var used = {};
+      if (container) {
+        Array.prototype.slice.call(container.querySelectorAll('.roster-team-name-input')).forEach(function (i) {
+          var v = i.value.trim(); if (v) used[v] = true;
+        });
+      }
+      for (var n = 1; n < 100; n++) {
+        var cand = chineseNum_(n) + '隊';
+        if (!used[cand]) return cand;
+      }
+      return '新隊伍';
+    }
+
+    // 搬團：按「⇄」跳出小選單，列出另外兩個團（顯示目前團名）讓使用者選要搬去哪
+    function openMoveTeamMenu_(teamDiv) {
+      var sourceGroupDiv = teamDiv.closest ? teamDiv.closest('.roster-group') : null;
+      if (!sourceGroupDiv) return;
+      var sourceGi = Number(sourceGroupDiv.dataset.groupIndex);
+
+      var overlay = document.createElement('div');
+      overlay.className = 'modal-overlay roster-move-menu';
+      var box = document.createElement('div');
+      box.className = 'modal-box';
+      var title = document.createElement('div');
+      title.className = 'modal-title';
+      title.textContent = '整隊搬到哪一團？';
+      box.appendChild(title);
+
+      ROSTER_GROUPS.forEach(function (group, gi) {
+        if (gi === sourceGi) return;
+        var targetGroupDiv = getRosterGroupDivByIndex_(gi);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'roster-move-menu-btn';
+        btn.textContent = currentGroupName_(targetGroupDiv);
+        btn.onclick = function () { close(); moveRosterTeam_(teamDiv, gi); };
+        box.appendChild(btn);
+      });
+
+      var actions = document.createElement('div');
+      actions.className = 'modal-actions';
+      var cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'modal-btn modal-btn-cancel';
+      cancel.textContent = '取消';
+      cancel.onclick = function () { close(); };
+      actions.appendChild(cancel);
+      box.appendChild(actions);
+
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+      overlay.onclick = function (e) { if (e.target === overlay) close(); };
+    }
+
+    // 把整隊（連同六格內容）搬到另一個團：撞名自動改成下一個空編號，然後強制存檔
+    // （舊團那邊靠 rosterLoadedTeamKeys 補清空列清掉，新團那邊重新寫入並帶上新的 grpIndex）
+    function moveRosterTeam_(teamDiv, targetGi) {
+      var sourceGroupDiv = teamDiv.closest ? teamDiv.closest('.roster-group') : null;
+      if (!sourceGroupDiv) return;
+      if (Number(sourceGroupDiv.dataset.groupIndex) === Number(targetGi)) return; // 同團不用搬
+      var targetGroupDiv = getRosterGroupDivByIndex_(targetGi);
+      var targetContainer = getRosterTeamsContainerByIndex_(targetGi);
+      if (!targetGroupDiv || !targetContainer) return;
+
+      var targetName = currentGroupName_(targetGroupDiv);
+      var targetCols = (ROSTER_GROUPS[targetGi] && ROSTER_GROUPS[targetGi].columnsPerRow) || 3;
+
+      var nameInput = teamDiv.querySelector('.roster-team-name-input');
+      var curName = nameInput ? nameInput.value.trim() : '';
+
+      // 撞名檢查：目標團已有同名隊伍 → 自動取下一個空編號
+      var renamedTo = '';
+      if (curName) {
+        var dup = Array.prototype.slice.call(targetContainer.querySelectorAll('.roster-team-name-input'))
+          .some(function (i) { return i.value.trim() === curName; });
+        if (dup) {
+          renamedTo = nextFreeTeamName_(targetContainer);
+          if (nameInput) { nameInput.value = renamedTo; nameInput.dataset.prevName = renamedTo; }
+          setTeamRowsTeamName_(teamDiv, renamedTo);
+        }
+      }
+
+      // 搬 DOM 到目標團容器、換成目標團的欄寬、把每一列的團名（存檔主鍵）改成目標團名
+      targetContainer.appendChild(teamDiv);
+      teamDiv.style.flex = '1 1 ' + teamFlexBasis_(targetCols);
+      Array.prototype.slice.call(teamDiv.querySelectorAll('.roster-person-row')).forEach(function (row) {
+        row.dataset.group = targetName;
+      });
+
+      saveRosterData(undefined, undefined, true); // 強制存檔：清掉舊團那隊、寫入新團
+
+      var finalName = renamedTo || curName || '這一隊';
+      if (renamedTo) {
+        showAlertModal('已把這一隊搬到「' + targetName + '」。因為那邊已經有「' + curName + '」，自動改名為「' + renamedTo + '」避免重複。');
+      } else {
+        showRosterAutoSaveHint('已把「' + finalName + '」搬到「' + targetName + '」');
       }
     }
 
