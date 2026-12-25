@@ -641,12 +641,57 @@
     }
 
     .roster-team-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    /* 可編輯的隊名輸入框（取代原本固定的隊名文字） */
+    .roster-team-name-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      background: #0A0A0A;
+      border: 1px solid #6B1023;
+      color: #FFFFEF;
+      border-radius: 6px;
+      padding: 4px 8px;
       font-size: 15px;
       font-weight: 700;
-      color: #FFFFEF;
-      margin-bottom: 8px;
       letter-spacing: 1px;
+      font-family: inherit;
     }
+    .roster-team-name-input::placeholder { color: #7a5a60; font-weight: 400; letter-spacing: 0; }
+    .roster-team-name-input:focus { outline: none; border-color: #f0d060; }
+
+    /* 刪除整隊的 ✕ 鈕 */
+    .roster-team-delete {
+      flex: 0 0 auto;
+      width: 26px; height: 26px;
+      line-height: 1;
+      border-radius: 6px;
+      border: 1px solid #6B1023;
+      background: transparent;
+      color: #ff6b5c;
+      cursor: pointer;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    .roster-team-delete:hover { background: #ff6b5c; color: #000000; }
+
+    /* 每個團底下的「＋ 新增隊伍」鈕 */
+    .roster-add-team-bar { margin-top: 4px; }
+    .roster-add-team-btn {
+      border: 1px dashed #6B1023;
+      background: transparent;
+      color: #f0d060;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 14px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .roster-add-team-btn:hover { border-color: #f0d060; background: rgba(240,208,96,0.08); }
 
     .roster-person-row {
       display: flex;
@@ -2955,7 +3000,11 @@
     // 把一份排表結果（rows/commanders）套用到畫面上目前的表單。
     // applyRosterDataForDate（切換日期／場次）跟「複製第一場」按鈕都共用這個函式，
     // 差別只在於資料來源不同。
-    function applyRosterResultToForm(result, hintText) {
+    // isDbLoad=true：result 就是「這天這場」資料庫目前的內容（初次載入／換日期／換場次／即時重載）。
+    //   此時把 rosterLoadedTeamKeys 設成重建出來的隊伍，當作下次存檔要比對的基準。
+    // isDbLoad=false：result 是從別場／別天複製進來的，資料庫裡這天這場的舊隊伍還在，
+    //   所以保留舊基準不動，存檔時才能把被取代掉的舊隊伍清掉。
+    function applyRosterResultToForm(result, hintText, isDbLoad) {
       result = result || {};
       var rows = result.rows || [];
       var commanders = result.commanders || [];
@@ -2965,23 +3014,41 @@
         bySlotKey[r.group + '|' + r.team + '|' + r.slot] = r;
       });
 
-      // 先把每一格的職業/姓名/備註都設定好（姓名選單先只依職業篩選，不排除其他格，
-      // 這樣才能保證存檔裡的姓名一定能被設回去），最後再統一跑一次
-      // refreshAllRosterNameOptions() 套用「同一人不能出現在兩格」的排除規則。
-      // 如果每一格都各自排除一次，60 格要各自查一次整個表單，會明顯變慢。
-      var personRows = Array.prototype.slice.call(document.querySelectorAll('#roster-list .roster-person-row'));
-      personRows.forEach(function (row) {
-        var key = row.dataset.group + '|' + row.dataset.team + '|' + row.dataset.slot;
-        var saved = bySlotKey[key];
-        var jobSelect = row.querySelector('.roster-job');
-        var nameSelect = row.querySelector('.roster-name');
-        var noteInput = row.querySelector('.roster-note');
-
-        jobSelect.value = saved ? (saved.job || '') : '';
-        nameSelect.innerHTML = buildRosterNameOptionsHtml(jobSelect.value);
-        nameSelect.value = saved ? (saved.name || '') : '';
-        noteInput.value = saved ? (saved.note || '') : '';
+      // 依存檔資料，為每個團重建隊伍：隊名依出現順序，且只重建「至少有一格有填東西」的隊伍，
+      // 整隊全空的（例如被刪掉後留下的清空列）直接忽略，不會長回來。
+      var teamsByGroup = {};   // 團名 -> [隊名,...]（依出現順序）
+      var teamHasData = {};    // 團|隊 -> 是否有任何非空格
+      rows.forEach(function (r) {
+        if (!teamsByGroup[r.group]) teamsByGroup[r.group] = [];
+        if (teamsByGroup[r.group].indexOf(r.team) === -1) teamsByGroup[r.group].push(r.team);
+        if (r.name || r.job || r.note) teamHasData[r.group + '|' + r.team] = true;
       });
+
+      var builtKeys = {};
+      ROSTER_GROUPS.forEach(function (group) {
+        var container = getRosterTeamsContainer_(group.name);
+        if (!container) return;
+        container.innerHTML = ''; // 清掉現有隊伍，依資料重建（「＋新增隊伍」鈕在容器外，不受影響）
+        var cols = (group.columnsPerRow) || 3;
+        (teamsByGroup[group.name] || []).forEach(function (teamName) {
+          if (!teamName || !teamHasData[group.name + '|' + teamName]) return; // 空隊名或整隊全空 → 不重建
+          var teamDiv = createRosterTeam(group.name, teamName, cols);
+          container.appendChild(teamDiv);
+          builtKeys[group.name + '|' + teamName] = true;
+          // 填入這隊每一格（姓名選單先只依職業篩選，最後再統一套排除規則）
+          Array.prototype.slice.call(teamDiv.querySelectorAll('.roster-person-row')).forEach(function (row) {
+            var saved = bySlotKey[row.dataset.group + '|' + row.dataset.team + '|' + row.dataset.slot];
+            var jobSelect = row.querySelector('.roster-job');
+            var nameSelect = row.querySelector('.roster-name');
+            var noteInput = row.querySelector('.roster-note');
+            jobSelect.value = saved ? (saved.job || '') : '';
+            nameSelect.innerHTML = buildRosterNameOptionsHtml(jobSelect.value);
+            nameSelect.value = saved ? (saved.name || '') : '';
+            noteInput.value = saved ? (saved.note || '') : '';
+          });
+        });
+      });
+      if (isDbLoad) rosterLoadedTeamKeys = builtKeys;
       refreshAllRosterNameOptions();
 
       var byGroup = {};
@@ -3002,7 +3069,7 @@
         var hintText = result.copiedFrom
           ? '這天還沒排過，已自動帶入 ' + result.copiedFrom + ' 的排表，改動會自動存檔'
           : null;
-        applyRosterResultToForm(result, hintText);
+        applyRosterResultToForm(result, hintText, true); // 來自資料庫（含 fallback 帶入），更新隊伍基準
       }
 
       if (window.google && google.script && google.script.run) {
@@ -3031,8 +3098,8 @@
           showAlertModal('第一場目前沒有排表資料可以複製');
           return;
         }
-        applyRosterResultToForm(result);
-        saveRosterData(); // 複製後立即存檔，變成第二場自己的資料（存檔成功會顯示「已自動儲存」）
+        applyRosterResultToForm(result, undefined, false); // 複製進來：保留舊隊伍基準，存檔時會清掉被取代的舊隊伍
+        saveRosterData(undefined, undefined, true); // 複製後立即存檔，變成第二場自己的資料（存檔成功會顯示「已自動儲存」）
       }
 
       if (window.google && google.script && google.script.run) {
@@ -3102,8 +3169,8 @@
         if (pending > 0) return;
         var hasAny = (result.rows || []).some(function (r) { return r.name || r.job || r.note; });
         if (!hasAny) { showAlertModal('「' + srcDate + '」的這一場沒有排表資料可以複製'); return; }
-        applyRosterResultToForm(result, '已複製「' + srcDate + '」的配置，改動會自動存檔');
-        saveRosterData(); // 複製後立即存檔，變成目前這天這場自己的資料
+        applyRosterResultToForm(result, '已複製「' + srcDate + '」的配置，改動會自動存檔', false); // 保留舊隊伍基準，存檔時清掉被取代的舊隊伍
+        saveRosterData(undefined, undefined, true); // 複製後立即存檔，變成目前這天這場自己的資料
       }
       google.script.run
         .withSuccessHandler(function (rows) { result.rows = rows || []; done(); })
@@ -3126,6 +3193,126 @@
         applyRosterDataForDate(date, currentRosterSession);
         subscribeRosterRealtime(); // 換日期 → 重訂即時更新頻道
       });
+    }
+
+    // 隊伍一排幾隊的寬度基準（配合 flex-wrap，隊伍可多可少）
+    function teamFlexBasis_(cols) {
+      cols = cols || 3;
+      return 'calc((100% - ' + (TEAM_ROW_GAP * (cols - 1)) + 'px) / ' + cols + ')';
+    }
+
+    function getRosterGroupMeta_(groupName) {
+      return ROSTER_GROUPS.filter(function (g) { return g.name === groupName; })[0] || null;
+    }
+
+    function getRosterTeamsContainer_(groupName) {
+      var found = null;
+      Array.prototype.slice.call(document.querySelectorAll('.roster-teams-container')).forEach(function (c) {
+        if (c.dataset.group === groupName) found = c;
+      });
+      return found;
+    }
+
+    // 把一整隊所有列的 dataset.team 設成某個隊名（存檔/廣播都靠這個對應）
+    function setTeamRowsTeamName_(teamDiv, name) {
+      Array.prototype.slice.call(teamDiv.querySelectorAll('.roster-person-row')).forEach(function (row) {
+        row.dataset.team = name;
+      });
+    }
+
+    // 建立「一隊」：可編輯隊名 + ✕ 刪除 + 六格。teamName 可為空字串（新增時空白讓使用者填）。
+    function createRosterTeam(groupName, teamName, cols) {
+      teamName = teamName || '';
+      var teamDiv = document.createElement('div');
+      teamDiv.className = 'roster-team';
+      teamDiv.style.flex = '1 1 ' + teamFlexBasis_(cols);
+      teamDiv.style.minWidth = '260px';
+
+      var teamTitle = document.createElement('div');
+      teamTitle.className = 'roster-team-title';
+
+      var nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'roster-team-name-input';
+      nameInput.placeholder = '輸入隊名';
+      nameInput.maxLength = 20;
+      nameInput.value = teamName;
+      nameInput.dataset.prevName = teamName;
+      nameInput.oninput = function () {
+        // 即時同步 dataset.team，唯一性/空白檢查留到離開欄位（change）再處理
+        setTeamRowsTeamName_(teamDiv, nameInput.value.trim());
+      };
+      nameInput.onchange = function () { onRosterTeamNameCommit_(teamDiv, nameInput, groupName); };
+
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'roster-team-delete';
+      delBtn.textContent = '✕';
+      delBtn.title = '刪除這一隊';
+      delBtn.onclick = function () { deleteRosterTeam(teamDiv, groupName); };
+
+      teamTitle.appendChild(nameInput);
+      teamTitle.appendChild(delBtn);
+      teamDiv.appendChild(teamTitle);
+
+      for (var i = 1; i <= TEAM_SIZE; i++) {
+        teamDiv.appendChild(createPersonRow(groupName, teamName, i));
+      }
+      return teamDiv;
+    }
+
+    // 隊名改好離開欄位：同團不能重複隊名，重複就還原並提醒
+    function onRosterTeamNameCommit_(teamDiv, nameInput, groupName) {
+      var newName = nameInput.value.trim();
+      nameInput.value = newName;
+      var prev = nameInput.dataset.prevName || '';
+      if (newName) {
+        var container = getRosterTeamsContainer_(groupName);
+        var dup = false;
+        if (container) {
+          Array.prototype.slice.call(container.querySelectorAll('.roster-team')).forEach(function (t) {
+            if (t === teamDiv) return;
+            var other = t.querySelector('.roster-team-name-input');
+            if (other && other.value.trim() === newName) dup = true;
+          });
+        }
+        if (dup) {
+          showAlertModal('「' + groupName + '」裡已經有「' + newName + '」這一隊了，請換個隊名');
+          nameInput.value = prev;
+          setTeamRowsTeamName_(teamDiv, prev);
+          nameInput.focus();
+          return;
+        }
+      }
+      setTeamRowsTeamName_(teamDiv, newName);
+      nameInput.dataset.prevName = newName;
+      scheduleRosterAutoSave();
+    }
+
+    // 「＋ 新增隊伍」：在該團底下長出一隊空白的（隊名空白、六格空的），游標自動停在隊名欄
+    function addRosterTeam(groupName) {
+      var container = getRosterTeamsContainer_(groupName);
+      if (!container) return;
+      var meta = getRosterGroupMeta_(groupName);
+      var cols = (meta && meta.columnsPerRow) || 3;
+      var teamDiv = createRosterTeam(groupName, '', cols);
+      container.appendChild(teamDiv);
+      var input = teamDiv.querySelector('.roster-team-name-input');
+      if (input) input.focus();
+    }
+
+    // 刪除整隊：若該隊已有人先跳確認；刪完強制存檔（連同清空列）把資料庫裡這隊清掉
+    function deleteRosterTeam(teamDiv, groupName) {
+      var hasPeople = Array.prototype.slice.call(teamDiv.querySelectorAll('.roster-name')).some(function (s) { return s.value.trim(); });
+      function doDelete() {
+        if (teamDiv.parentNode) teamDiv.parentNode.removeChild(teamDiv);
+        saveRosterData(undefined, undefined, true); // 強制存檔，即使整團變空也要把被刪的隊伍清掉
+      }
+      if (hasPeople) {
+        showConfirmModal('刪除隊伍', '這一隊已經有排人，確定要整隊刪掉嗎？', doDelete);
+      } else {
+        doDelete();
+      }
     }
 
     function buildRosterForm() {
@@ -3161,34 +3348,23 @@
 
         groupDiv.appendChild(groupTitle);
 
+        // 隊伍容器：一開始空白。隊伍由使用者按「＋ 新增隊伍」加入，
+        // 或載入既有排表時，依存檔資料自動長出對應的隊伍（見 applyRosterResultToForm）。
         var teamRow = document.createElement('div');
-        teamRow.className = 'roster-team-row';
-
-        var cols = group.columnsPerRow || group.teams.length;
-        var basis = 'calc((100% - ' + (TEAM_ROW_GAP * (cols - 1)) + 'px) / ' + cols + ')';
-
-        group.teams.forEach(function (teamName) {
-          var teamDiv = document.createElement('div');
-          teamDiv.className = 'roster-team';
-          teamDiv.style.flex = '0 0 ' + basis;
-          // 寬螢幕時用上面算好的比例（一排幾隊）分寬度；螢幕一窄、算出來的寬度
-          // 低於這個底線時，靠 flex-wrap 自動換行變成一排一隊，姓名欄位才不會被
-          // 硬擠到快等於 0（.roster-job 是固定寬度，姓名/備註沒地方分才會這樣）。
-          teamDiv.style.minWidth = '260px';
-
-          var teamTitle = document.createElement('div');
-          teamTitle.className = 'roster-team-title';
-          teamTitle.textContent = teamName;
-          teamDiv.appendChild(teamTitle);
-
-          for (var i = 1; i <= TEAM_SIZE; i++) {
-            teamDiv.appendChild(createPersonRow(group.name, teamName, i));
-          }
-
-          teamRow.appendChild(teamDiv);
-        });
-
+        teamRow.className = 'roster-team-row roster-teams-container';
+        teamRow.dataset.group = group.name;
         groupDiv.appendChild(teamRow);
+
+        var addBar = document.createElement('div');
+        addBar.className = 'roster-add-team-bar';
+        var addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'roster-add-team-btn';
+        addBtn.textContent = '＋ 新增隊伍';
+        addBtn.onclick = (function (gName) { return function () { addRosterTeam(gName); }; })(group.name);
+        addBar.appendChild(addBtn);
+        groupDiv.appendChild(addBar);
+
         list.appendChild(groupDiv);
       });
     }
@@ -3223,15 +3399,19 @@
         var jb = row.querySelector('.roster-job').value;
         return {
           group: row.dataset.group,
-          team: row.dataset.team,
+          team: (row.dataset.team || '').trim(),
           slot: row.dataset.slot,
           name: nm,
           job: jb,
           note: row.querySelector('.roster-note').value.trim(),
           isSecond: isSecondPlacement_(nm, jb)
         };
-      });
+      }).filter(function (r) { return r.team; }); // 未命名的隊伍（隊名空白）先不存，等命名後才會寫入
     }
+
+    // 這次從資料庫載入「這天這場」時，有哪些隊伍（團|隊 → true）。存檔時用來算出
+    // 「被刪掉／改名掉的舊隊伍」，補送清空列把資料庫裡的舊格子覆蓋成空白。
+    var rosterLoadedTeamKeys = {};
 
     // 排表工具改成自動儲存：任何一個姓名/職業/備註/指揮欄位一改變，
     // 就會（延遲一下再）自動存檔，不需要另外按儲存按鈕。
@@ -3418,13 +3598,32 @@
     // 這時候畫面上的欄位（DOM）還是切換前的內容，但 document.getElementById('roster-date').value
     // 或 currentRosterSession 可能已經先被改成新的了，所以要能指定「存到哪一天／哪一場」，
     // 不然會把切換前的內容誤存到切換後的日期/場次去。
-    function saveRosterData(dateOverride, sessionOverride) {
+    function saveRosterData(dateOverride, sessionOverride, allowEmpty) {
       var date = dateOverride || document.getElementById('roster-date').value;
       var session = sessionOverride || currentRosterSession;
-      var rows = collectRosterData(); // 完整 60 個位置（含空白），這樣被清空的位置也會被存成空白
-      var hasAny = rows.some(function (r) { return r.name || r.job || r.note; });
+      var rows = collectRosterData(); // 目前畫面上所有「已命名」隊伍的格子（含該隊的空白格）
 
-      if (!hasAny) return; // 自動儲存：沒填任何東西就先不存，避免一直寫空白資料
+      // 目前畫面上有哪些隊伍
+      var currentKeys = {};
+      rows.forEach(function (r) { currentKeys[r.group + '|' + r.team] = true; });
+
+      // 後端 saveRoster 是 upsert，不會自己刪掉舊列。所以針對「這次載入時有、但現在已被
+      // 刪除／改名掉」的舊隊伍，補上 6 格清空列，用 upsert 把資料庫裡那些舊格子蓋成空白；
+      // 載入時整隊全空會被忽略，就不會再跑回來。
+      Object.keys(rosterLoadedTeamKeys || {}).forEach(function (k) {
+        if (currentKeys[k]) return;
+        var sep = k.indexOf('|');
+        var g = k.slice(0, sep), t = k.slice(sep + 1);
+        for (var s = 1; s <= TEAM_SIZE; s++) {
+          rows.push({ group: g, team: t, slot: String(s), name: '', job: '', note: '', isSecond: false });
+        }
+      });
+
+      var hasContent = rows.some(function (r) { return r.name || r.job || r.note; });
+      var hasNamedTeam = Object.keys(currentKeys).length > 0;
+      // 自動儲存時，沒有任何內容也沒有任何已命名隊伍就先不存（避免一直寫空白）。
+      // allowEmpty=true（刪除隊伍、複製覆蓋）則一定要送，才能把被刪掉的隊伍清乾淨。
+      if (!allowEmpty && !hasContent && !hasNamedTeam) return;
 
       var payload = {
         date: date,
@@ -3433,7 +3632,14 @@
         commanders: collectCommanders()
       };
 
+      // 只有「這次存的就是目前正在看的那天那場」時才更新基準。否則（例如切換場次/日期前
+      // flush 存的是舊場次，回應卻比新場次的載入晚到）會把基準蓋成舊場次的，導致之後誤刪。
+      function stillViewingSaved() {
+        return date === document.getElementById('roster-date').value && String(session) === String(currentRosterSession);
+      }
+
       function onSuccess(res) {
+        if (stillViewingSaved()) rosterLoadedTeamKeys = currentKeys; // 存檔成功：基準更新成目前的隊伍
         showRosterAutoSaveHint('已自動儲存');
         broadcastRosterChanged(date, session); // 通知其他人這天這場更新了
       }
@@ -3446,6 +3652,7 @@
         google.script.run.withSuccessHandler(onSuccess).withFailureHandler(onFailure).saveRoster(payload);
       } else {
         console.log('roster save payload (local preview, no GAS backend):', payload);
+        if (stillViewingSaved()) rosterLoadedTeamKeys = currentKeys;
       }
     }
 
