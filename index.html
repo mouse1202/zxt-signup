@@ -2251,6 +2251,7 @@
         <div class="roster-header">
           <span class="roster-title">出勤率</span>
           <div class="roster-header-actions">
+            <button type="button" class="roster-back-btn" id="rate-export-btn" onclick="exportAttendanceRate()">匯出</button>
             <button type="button" class="roster-back-btn" onclick="closeAttendanceRateView()">返回出勤系統</button>
             <button type="button" class="roster-back-btn" onclick="closeAttendanceRateToHome()">回首頁</button>
           </div>
@@ -5714,6 +5715,9 @@
     }
 
     /* ── 出勤率（文書／管理可看）：主要成員出勤/請假/臨時請假 算分與出勤率，可用月份篩選 ── */
+    var rateExportRows = [];   // 目前表格的資料（供匯出用）
+    var rateExportSessions = 0;
+
     function openAttendanceRateView() {
       showView('attendance-rate-view');
       // 月份下拉：全部 + 有出勤紀錄的月份。載好後預設選「全部」並載入資料。
@@ -5784,6 +5788,8 @@
       var rows = (res && res.rows) || [];
       var sessions = (res && res.sessions) || 0;
       list.innerHTML = '';
+      rateExportRows = rows;
+      rateExportSessions = sessions;
 
       if (!rows.length || sessions === 0) {
         empty.classList.remove('hidden');
@@ -5822,6 +5828,37 @@
       return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // 匯出目前（含月份篩選）的出勤率表成 CSV，前端直接產生下載
+    function exportAttendanceRate() {
+      if (!rateExportRows.length) {
+        showAlertModal('目前沒有可匯出的資料。');
+        return;
+      }
+      var monthRaw = document.getElementById('rate-month').value;
+      var monthLabel = monthRaw ? (monthRaw + '月') : '全部';
+      var header = ['排名', '職業', '姓名', '出勤', '請假', '臨時請假', '總分', '出勤率'];
+      var lines = [header];
+      rateExportRows.forEach(function (r, i) {
+        var pct = (Math.round((r.rate || 0) * 1000) / 10).toFixed(1) + '%';
+        lines.push([String(i + 1), r.job || '', r.name || '',
+          String(r.present), String(r.leave), String(r.tempLeave), String(r.score), pct]);
+      });
+      // 每格加引號、內部引號用兩個引號跳脫（跟後端匯出同格式）；開頭 BOM 讓 Excel 正確認中文
+      var csv = '\uFEFF' + lines.map(function (row) {
+        return row.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\r\n');
+      var filename = '醉心亭出勤率_' + monthLabel + '（共' + rateExportSessions + '場）.csv';
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
     /* ── 名單管理（需管理員密碼）── */
