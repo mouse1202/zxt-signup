@@ -2594,7 +2594,7 @@
         // 錄影回報改為單欄上下堆疊，比主頁 680px 略寬一點比較好看
         document.querySelector('.container').classList.toggle('video-wide', id === 'video-view');
         // 出勤系統／排表工具開啟時，底圖霧化一下，避免顏色太鮮豔搶過面板內容
-        document.body.classList.toggle('bg-frosted', id === 'roster-view' || id === 'attendance-view' || id === 'video-view' || id === 'video-roster-view');
+        document.body.classList.toggle('bg-frosted', id === 'roster-view' || id === 'attendance-view' || id === 'attendance-rate-view' || id === 'video-view' || id === 'video-roster-view');
 
         target.classList.remove('hidden');
         target.classList.add('fade-out'); // 一開始是透明的
