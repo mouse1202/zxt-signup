@@ -921,6 +921,67 @@
       margin-left: auto;
     }
 
+    /* ── 出勤率表格 ── */
+    .rate-table-wrap {
+      overflow-x: auto;
+      margin-top: 6px;
+    }
+    .rate-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      color: #FFFFEF;
+    }
+    .rate-table th,
+    .rate-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      text-align: center;
+      white-space: nowrap;
+    }
+    .rate-table thead th {
+      color: #c0a860;
+      font-weight: 700;
+      border-bottom: 1px solid rgba(192, 168, 96, 0.5);
+      position: sticky;
+      top: 0;
+      background: #1a1008;
+    }
+    .rate-table .rate-col-name,
+    .rate-table td.rate-col-name {
+      text-align: left;
+      font-weight: 600;
+    }
+    .rate-table tbody tr:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .rate-col-rank { color: #9a8a6a; width: 2.2em; }
+    .rate-job-tag {
+      display: inline-block;
+      min-width: 3.4em;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #1a1008;
+    }
+    .rate-cell-rate { font-weight: 700; }
+    .rate-bar-wrap {
+      display: inline-block;
+      width: 70px;
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.15);
+      vertical-align: middle;
+      margin-left: 6px;
+      overflow: hidden;
+    }
+    .rate-bar-fill {
+      display: block;
+      height: 100%;
+      border-radius: 3px;
+    }
+
     /* ── 排表工具：一天可能有兩場 ── */
     .roster-session-tabs {
       display: flex;
@@ -1785,7 +1846,7 @@
 <script>
 (function () {
   var API = 'https://xltdagmzsycnqbflovff.supabase.co/functions/v1/zxtapi';
-  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','renameMember','getActivityLog','saveRoster','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog'];
+  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','renameMember','getActivityLog','saveRoster','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','getAttendanceRate','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog'];
 
   var JOB_COLORS = { '鐵衣':'e69138','血河':'cc0000','神相':'6fa8dc','素問':'f4cccc','九靈':'d9d2e9','碎夢':'4dd0e1','龍吟':'93c47d','玄機':'ffe599','潮光':'3c78d8','滄瀾':'17a2b8' };
   var GROUP_BANNER = { '團一進攻':{bg:'1c4587',fg:'ffffff'}, '團二進攻':{bg:'990000',fg:'ffffff'}, '防守團':{bg:'f1c232',fg:'000000'} };
@@ -2094,6 +2155,7 @@
         <div class="roster-header">
           <span class="roster-title">出勤系統</span>
           <div class="roster-header-actions">
+            <button type="button" class="roster-back-btn export-allowed-btn hidden" onclick="openPasswordGate(openAttendanceRateView, 'attendance-view', true, 'export')">出勤率</button>
             <button type="button" class="roster-back-btn admin-only-btn hidden" onclick="openPasswordGate(openRosterView, 'attendance-view', true)">排表工具</button>
             <button type="button" class="roster-back-btn admin-only-btn hidden" onclick="openPasswordGate(openMemberView, 'attendance-view', false)">管理名單</button>
             <button type="button" class="roster-back-btn admin-only-btn hidden" onclick="openPasswordGate(openAccessAdminView, 'attendance-view', false)">審核申請</button>
@@ -2189,6 +2251,47 @@
           </div>
         </div>
       </aside>
+      </div>
+    </div>
+
+    <!-- 出勤率：把主要成員的出勤/請假/臨時請假 算成分數與出勤率，可用月份篩選。 -->
+    <div class="view hidden" id="attendance-rate-view">
+      <div class="roster-section">
+        <div class="roster-header">
+          <span class="roster-title">出勤率</span>
+          <div class="roster-header-actions">
+            <button type="button" class="roster-back-btn" onclick="closeAttendanceRateView()">返回出勤系統</button>
+            <button type="button" class="roster-back-btn" onclick="closeAttendanceRateToHome()">回首頁</button>
+          </div>
+        </div>
+        <div class="roster-body">
+          <div class="attendance-date-row">
+            <label for="rate-month" class="attendance-date-label">月份：</label>
+            <select id="rate-month" class="attendance-date-input" onchange="onAttendanceRateMonthChange()"></select>
+            <span class="attendance-summary" id="rate-summary"></span>
+          </div>
+          <p class="password-hint">計分方式：出勤 = 1 分、請假 = 0 分、臨時請假 = −1 分。出勤率 ＝ 出勤 ÷（出勤 ＋ 請假 ＋ 臨時請假）。只計算「主要成員」，沒有紀錄的日期預設當「出勤」。</p>
+          <div class="member-section-title">主要成員出勤率</div>
+          <div class="rate-table-wrap">
+            <table class="rate-table">
+              <thead>
+                <tr>
+                  <th class="rate-col-rank">#</th>
+                  <th class="rate-col-job">職業</th>
+                  <th class="rate-col-name">姓名</th>
+                  <th class="rate-col-num">出勤</th>
+                  <th class="rate-col-num">請假</th>
+                  <th class="rate-col-num">臨時請假</th>
+                  <th class="rate-col-num">總分</th>
+                  <th class="rate-col-rate">出勤率</th>
+                </tr>
+              </thead>
+              <tbody id="rate-tbody"></tbody>
+            </table>
+          </div>
+          <p class="attendance-empty hidden" id="rate-empty">目前這個月份沒有任何出勤紀錄。</p>
+          <p class="attendance-empty hidden" id="rate-loading">讀取中…</p>
+        </div>
       </div>
     </div>
 
@@ -2477,11 +2580,12 @@
     var ATTENDANCE_STATUS_OPTIONS = ['出勤', '請假', '臨時請假'];
 
     // 所有可切換的畫面，以及各畫面是否要用「一頁寬」樣式
-    var ALL_VIEW_IDS = ['main-view', 'password-view', 'roster-view', 'attendance-view', 'member-view', 'access-admin-view', 'activity-log-view', 'video-view', 'video-roster-view'];
+    var ALL_VIEW_IDS = ['main-view', 'password-view', 'roster-view', 'attendance-view', 'attendance-rate-view', 'member-view', 'access-admin-view', 'activity-log-view', 'video-view', 'video-roster-view'];
     var VIEW_WIDE = {
       'main-view': false,
       'roster-view': true,
       'attendance-view': false,
+      'attendance-rate-view': true,
       'member-view': false,
       'access-admin-view': false,
       'activity-log-view': false
@@ -5622,6 +5726,122 @@
 
     function closeAttendanceView() {
       showView('main-view');
+    }
+
+    /* ── 出勤率（文書／管理可看）：主要成員出勤/請假/臨時請假 算分與出勤率，可用月份篩選 ── */
+    var RATE_JOB_COLORS = {
+      '鐵衣': '#e69138', '血河': '#cc0000', '神相': '#6fa8dc', '素問': '#f4cccc',
+      '九靈': '#d9d2e9', '碎夢': '#4dd0e1', '龍吟': '#93c47d', '玄機': '#ffe599',
+      '潮光': '#3c78d8', '滄瀾': '#17a2b8'
+    };
+
+    function openAttendanceRateView() {
+      showView('attendance-rate-view');
+      // 月份下拉：全部 + 有出勤紀錄的月份。載好後預設選「全部」並載入資料。
+      var select = document.getElementById('rate-month');
+      select.innerHTML = '<option value="">全部</option>';
+      function afterOptions(monthOptions) {
+        (monthOptions || []).forEach(function (m) {
+          var opt = document.createElement('option');
+          opt.value = String(m.month);
+          opt.textContent = m.month + ' 月（' + m.count + ' 場）';
+          select.appendChild(opt);
+        });
+        loadAttendanceRateData(select.value ? Number(select.value) : null);
+      }
+      if (window.google && google.script && google.script.run) {
+        google.script.run.withSuccessHandler(afterOptions).withFailureHandler(function () {
+          afterOptions([]);
+        }).getAttendanceMonthOptions();
+      } else {
+        afterOptions([]);
+      }
+    }
+
+    function onAttendanceRateMonthChange() {
+      var raw = document.getElementById('rate-month').value;
+      loadAttendanceRateData(raw ? Number(raw) : null);
+    }
+
+    function closeAttendanceRateView() {
+      showView('attendance-view');
+    }
+
+    function closeAttendanceRateToHome() {
+      showView('main-view');
+    }
+
+    function loadAttendanceRateData(month) {
+      var tbody = document.getElementById('rate-tbody');
+      var empty = document.getElementById('rate-empty');
+      var loading = document.getElementById('rate-loading');
+      var summary = document.getElementById('rate-summary');
+      tbody.innerHTML = '';
+      empty.classList.add('hidden');
+      summary.textContent = '';
+      loading.classList.remove('hidden');
+
+      function onOk(res) {
+        loading.classList.add('hidden');
+        renderAttendanceRate(res || {});
+      }
+      function onErr(err) {
+        loading.classList.add('hidden');
+        showAlertModal('讀取出勤率失敗：' + (err && err.message ? err.message : err));
+      }
+
+      if (window.google && google.script && google.script.run) {
+        google.script.run.withSuccessHandler(onOk).withFailureHandler(onErr).getAttendanceRate(month);
+      } else {
+        // 本機預覽：沒有後端，顯示示意資料
+        onOk({ sessions: 0, rows: [] });
+      }
+    }
+
+    function renderAttendanceRate(res) {
+      var tbody = document.getElementById('rate-tbody');
+      var empty = document.getElementById('rate-empty');
+      var summary = document.getElementById('rate-summary');
+      var rows = (res && res.rows) || [];
+      var sessions = (res && res.sessions) || 0;
+      tbody.innerHTML = '';
+
+      if (!rows.length || sessions === 0) {
+        empty.classList.remove('hidden');
+        summary.textContent = '共 ' + sessions + ' 場';
+        return;
+      }
+      empty.classList.add('hidden');
+      summary.textContent = '共 ' + sessions + ' 場 ・ 主要成員 ' + rows.length + ' 人';
+
+      rows.forEach(function (r, i) {
+        var tr = document.createElement('tr');
+
+        var pct = Math.round((r.rate || 0) * 1000) / 10; // 一位小數
+        var barColor = pct >= 80 ? '#5fc26a' : (pct >= 50 ? '#e0c050' : '#d06060');
+        var job = r.job || '';
+        var jobColor = RATE_JOB_COLORS[job] || '#9a8a6a';
+        var jobTag = job ? '<span class="rate-job-tag" style="background:' + jobColor + '">' + escapeHtml_(job) + '</span>' : '';
+
+        tr.innerHTML =
+          '<td class="rate-col-rank">' + (i + 1) + '</td>' +
+          '<td class="rate-col-job">' + jobTag + '</td>' +
+          '<td class="rate-col-name">' + escapeHtml_(r.name || '') + '</td>' +
+          '<td>' + r.present + '</td>' +
+          '<td>' + r.leave + '</td>' +
+          '<td>' + r.tempLeave + '</td>' +
+          '<td>' + r.score + '</td>' +
+          '<td class="rate-col-rate"><span class="rate-cell-rate" style="color:' + barColor + '">' + pct.toFixed(1) + '%</span>' +
+            '<span class="rate-bar-wrap"><span class="rate-bar-fill" style="width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + barColor + '"></span></span>' +
+          '</td>';
+        tbody.appendChild(tr);
+      });
+    }
+
+    function escapeHtml_(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     /* ── 名單管理（需管理員密碼）── */
