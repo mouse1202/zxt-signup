@@ -931,10 +931,11 @@
     /* 表頭數字欄：蓋過 .attendance-header-row span 的 4px 字距，避免「臨時請假」換行 */
     #attendance-rate-view .attendance-header-row span.rc-num { letter-spacing: 1px; font-size: 14px; }
 
+    /* 格子＝出勤系統同款：黑底、紅框、金字（#attendance-view 的 .attendance-name 也是這組） */
     #attendance-rate-view .rate-cell {
-      background: rgba(212, 168, 40, 0.06);
-      border: 1px solid rgba(212, 168, 40, 0.18);
-      color: #f5e8c0;
+      background: #0A0A0A;
+      border: 1px solid #6B1023;
+      color: #f0d888;
       border-radius: 6px;
       padding: 8px 10px;
       font-size: 15px;
@@ -943,7 +944,7 @@
       min-width: 0;
     }
     #attendance-rate-view .rate-cell.rc-num { justify-content: center; }
-    #attendance-rate-view .rate-cell.rc-name { font-weight: 600; }
+    #attendance-rate-view .rate-cell.rc-name { font-weight: 600; color: #FFFFEF; }
     /* 名次欄低調：無框透明，只留數字 */
     #attendance-rate-view .rate-cell.rc-rank {
       justify-content: center;
