@@ -921,66 +921,46 @@
       margin-left: auto;
     }
 
-    /* ── 出勤率表格 ── */
-    .rate-table-wrap {
-      overflow-x: auto;
-      margin-top: 6px;
+    /* ── 出勤率列表：沿用出勤系統的列／格視覺 ── */
+    /* 各欄寬度：表頭 span 與每一列的格子共用同一組 flex 值，確保對齊 */
+    .rc-rank { flex: 0.5; text-align: center; }
+    .rc-job  { flex: 1; }
+    .rc-name { flex: 1.4; }
+    .rc-num  { flex: 0.8; text-align: center; letter-spacing: 1px; }
+    .rc-rate { flex: 1.6; }
+    /* 表頭數字欄：蓋過 .attendance-header-row span 的 4px 字距，避免「臨時請假」換行 */
+    #attendance-rate-view .attendance-header-row span.rc-num { letter-spacing: 1px; font-size: 14px; }
+
+    #attendance-rate-view .rate-cell {
+      background: rgba(212, 168, 40, 0.06);
+      border: 1px solid rgba(212, 168, 40, 0.18);
+      color: #f5e8c0;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      min-width: 0;
     }
-    .rate-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-      color: #FFFFEF;
-    }
-    .rate-table th,
-    .rate-table td {
-      padding: 7px 10px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-      text-align: center;
-      white-space: nowrap;
-    }
-    .rate-table thead th {
+    #attendance-rate-view .rate-cell.rc-num { justify-content: center; }
+    #attendance-rate-view .rate-cell.rc-name { font-weight: 600; }
+    /* 名次欄低調：無框透明，只留數字 */
+    #attendance-rate-view .rate-cell.rc-rank {
+      justify-content: center;
+      background: transparent;
+      border-color: transparent;
       color: #c0a860;
-      font-weight: 700;
-      border-bottom: 1px solid rgba(192, 168, 96, 0.5);
-      position: sticky;
-      top: 0;
-      background: #1a1008;
     }
-    .rate-table .rate-col-name,
-    .rate-table td.rate-col-name {
-      text-align: left;
-      font-weight: 600;
-    }
-    .rate-table tbody tr:hover {
-      background: rgba(255, 255, 255, 0.04);
-    }
-    .rate-col-rank { color: #9a8a6a; width: 2.2em; }
-    .rate-job-tag {
-      display: inline-block;
-      min-width: 3.4em;
-      padding: 1px 6px;
-      border-radius: 4px;
-      font-size: 13px;
-      font-weight: 700;
-      color: #1a1008;
-    }
-    .rate-cell-rate { font-weight: 700; }
+    #attendance-rate-view .rate-cell.rc-rate { gap: 8px; }
+    .rate-pct { font-weight: 700; min-width: 3.4em; }
     .rate-bar-wrap {
-      display: inline-block;
-      width: 70px;
-      height: 6px;
-      border-radius: 3px;
-      background: rgba(255, 255, 255, 0.15);
-      vertical-align: middle;
-      margin-left: 6px;
+      flex: 1;
+      height: 7px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.12);
       overflow: hidden;
     }
-    .rate-bar-fill {
-      display: block;
-      height: 100%;
-      border-radius: 3px;
-    }
+    .rate-bar-fill { display: block; height: 100%; border-radius: 4px; }
 
     /* ── 排表工具：一天可能有兩場 ── */
     .roster-session-tabs {
@@ -2272,23 +2252,17 @@
           </div>
           <p class="password-hint">計分方式：出勤 = 1 分、請假 = 0 分、臨時請假 = −1 分。出勤率 ＝ 出勤 ÷（出勤 ＋ 請假 ＋ 臨時請假）。只計算「主要成員」，沒有紀錄的日期預設當「出勤」。</p>
           <div class="member-section-title">主要成員出勤率</div>
-          <div class="rate-table-wrap">
-            <table class="rate-table">
-              <thead>
-                <tr>
-                  <th class="rate-col-rank">#</th>
-                  <th class="rate-col-job">職業</th>
-                  <th class="rate-col-name">姓名</th>
-                  <th class="rate-col-num">出勤</th>
-                  <th class="rate-col-num">請假</th>
-                  <th class="rate-col-num">臨時請假</th>
-                  <th class="rate-col-num">總分</th>
-                  <th class="rate-col-rate">出勤率</th>
-                </tr>
-              </thead>
-              <tbody id="rate-tbody"></tbody>
-            </table>
+          <div class="attendance-header-row">
+            <span class="rc-rank">#</span>
+            <span class="rc-job">職業</span>
+            <span class="rc-name">姓名</span>
+            <span class="rc-num">出勤</span>
+            <span class="rc-num">請假</span>
+            <span class="rc-num">臨時請假</span>
+            <span class="rc-num">總分</span>
+            <span class="rc-rate">出勤率</span>
           </div>
+          <div class="attendance-list" id="rate-list"></div>
           <p class="attendance-empty hidden" id="rate-empty">目前這個月份沒有任何出勤紀錄。</p>
           <p class="attendance-empty hidden" id="rate-loading">讀取中…</p>
         </div>
@@ -5729,12 +5703,6 @@
     }
 
     /* ── 出勤率（文書／管理可看）：主要成員出勤/請假/臨時請假 算分與出勤率，可用月份篩選 ── */
-    var RATE_JOB_COLORS = {
-      '鐵衣': '#e69138', '血河': '#cc0000', '神相': '#6fa8dc', '素問': '#f4cccc',
-      '九靈': '#d9d2e9', '碎夢': '#4dd0e1', '龍吟': '#93c47d', '玄機': '#ffe599',
-      '潮光': '#3c78d8', '滄瀾': '#17a2b8'
-    };
-
     function openAttendanceRateView() {
       showView('attendance-rate-view');
       // 月份下拉：全部 + 有出勤紀錄的月份。載好後預設選「全部」並載入資料。
@@ -5772,11 +5740,11 @@
     }
 
     function loadAttendanceRateData(month) {
-      var tbody = document.getElementById('rate-tbody');
+      var list = document.getElementById('rate-list');
       var empty = document.getElementById('rate-empty');
       var loading = document.getElementById('rate-loading');
       var summary = document.getElementById('rate-summary');
-      tbody.innerHTML = '';
+      list.innerHTML = '';
       empty.classList.add('hidden');
       summary.textContent = '';
       loading.classList.remove('hidden');
@@ -5799,12 +5767,12 @@
     }
 
     function renderAttendanceRate(res) {
-      var tbody = document.getElementById('rate-tbody');
+      var list = document.getElementById('rate-list');
       var empty = document.getElementById('rate-empty');
       var summary = document.getElementById('rate-summary');
       var rows = (res && res.rows) || [];
       var sessions = (res && res.sessions) || 0;
-      tbody.innerHTML = '';
+      list.innerHTML = '';
 
       if (!rows.length || sessions === 0) {
         empty.classList.remove('hidden');
@@ -5815,26 +5783,27 @@
       summary.textContent = '共 ' + sessions + ' 場 ・ 主要成員 ' + rows.length + ' 人';
 
       rows.forEach(function (r, i) {
-        var tr = document.createElement('tr');
+        var row = document.createElement('div');
+        row.className = 'attendance-row';
 
         var pct = Math.round((r.rate || 0) * 1000) / 10; // 一位小數
-        var barColor = pct >= 80 ? '#5fc26a' : (pct >= 50 ? '#e0c050' : '#d06060');
-        var job = r.job || '';
-        var jobColor = RATE_JOB_COLORS[job] || '#9a8a6a';
-        var jobTag = job ? '<span class="rate-job-tag" style="background:' + jobColor + '">' + escapeHtml_(job) + '</span>' : '';
+        var w = Math.max(0, Math.min(100, pct));
+        // 配色延續站內金／橘：達標金色，偏低用警示橘
+        var color = pct < 60 ? '#d08050' : '#e0b84a';
 
-        tr.innerHTML =
-          '<td class="rate-col-rank">' + (i + 1) + '</td>' +
-          '<td class="rate-col-job">' + jobTag + '</td>' +
-          '<td class="rate-col-name">' + escapeHtml_(r.name || '') + '</td>' +
-          '<td>' + r.present + '</td>' +
-          '<td>' + r.leave + '</td>' +
-          '<td>' + r.tempLeave + '</td>' +
-          '<td>' + r.score + '</td>' +
-          '<td class="rate-col-rate"><span class="rate-cell-rate" style="color:' + barColor + '">' + pct.toFixed(1) + '%</span>' +
-            '<span class="rate-bar-wrap"><span class="rate-bar-fill" style="width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + barColor + '"></span></span>' +
-          '</td>';
-        tbody.appendChild(tr);
+        row.innerHTML =
+          '<span class="rate-cell rc-rank">' + (i + 1) + '</span>' +
+          '<span class="rate-cell rc-job">' + escapeHtml_(r.job || '') + '</span>' +
+          '<span class="rate-cell rc-name">' + escapeHtml_(r.name || '') + '</span>' +
+          '<span class="rate-cell rc-num">' + r.present + '</span>' +
+          '<span class="rate-cell rc-num">' + r.leave + '</span>' +
+          '<span class="rate-cell rc-num">' + r.tempLeave + '</span>' +
+          '<span class="rate-cell rc-num">' + r.score + '</span>' +
+          '<span class="rate-cell rc-rate">' +
+            '<span class="rate-pct" style="color:' + color + '">' + pct.toFixed(1) + '%</span>' +
+            '<span class="rate-bar-wrap"><span class="rate-bar-fill" style="width:' + w + '%;background:' + color + '"></span></span>' +
+          '</span>';
+        list.appendChild(row);
       });
     }
 
